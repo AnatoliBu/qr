@@ -29,6 +29,7 @@ npm run dev          # http://localhost:3000
 npm run build        # production build
 npm run typecheck    # type-check
 npm run lint
+npm test             # typecheck + unit tests (node --test)
 npm run test:e2e     # end-to-end tests
 ```
 
@@ -37,6 +38,12 @@ npm run test:e2e     # end-to-end tests
 QR Suite runs as a Telegram Mini App with Telegram WebApp API, theme sync, and a
 mobile-first layout. Setup and adaptation notes are in
 [TELEGRAM_MINI_APP.md](TELEGRAM_MINI_APP.md).
+
+## Deploy
+
+- Push to `main` → [`static.yml`](.github/workflows/static.yml) builds Next.js with `NEXT_PUBLIC_BASE_PATH=/qr` and publishes to the `gh-pages` branch → production at https://anatolibu.github.io/qr/.
+- Push to `test` → the same build with base path `/qr/test` → https://anatolibu.github.io/qr/test/.
+- [`tests.yml`](.github/workflows/tests.yml) runs `npm test` and Playwright on every push (`main`, `test`) and pull request.
 
 ## License
 
