@@ -27,12 +27,33 @@ type WorkerResponse =
   | { id: string; error: string }
   | { id: string; done: true; blob: Blob; failed: number };
 
+interface PngCanvas {
+  convertToBlob(options: { type: string }): Promise<Blob>;
+}
+
 interface WorkerScope {
   onmessage: ((event: MessageEvent<BatchJob>) => void) | null;
   postMessage(message: WorkerResponse): void;
+  OffscreenCanvas?: new (width: number, height: number) => PngCanvas;
 }
 
 const ctx = self as unknown as WorkerScope;
+
+function errorMessage(error: unknown, fallback: string): string {
+  if (error && typeof (error as { message?: unknown }).message === "string") {
+    return (error as { message: string }).message;
+  }
+  return fallback;
+}
+
+function createPngCanvas(size: number): PngCanvas {
+  if (typeof ctx.OffscreenCanvas !== "function") {
+    throw new Error(
+      "PNG недоступен: этот браузер не поддерживает OffscreenCanvas в Web Worker. Выберите формат SVG."
+    );
+  }
+  return new ctx.OffscreenCanvas(size, size);
+}
 
 ctx.onmessage = async (event: MessageEvent<BatchJob>) => {
   const job = event.data;
@@ -54,6 +75,8 @@ ctx.onmessage = async (event: MessageEvent<BatchJob>) => {
       }
     };
 
+    const pngCanvas = job.format === "png" ? createPngCanvas(job.options.size) : null;
+
     for (const item of job.items) {
       const filename = `${String(item.index).padStart(4, "0")}_${item.type}_${item.slug}.${job.format}`;
       try {
@@ -61,13 +84,13 @@ ctx.onmessage = async (event: MessageEvent<BatchJob>) => {
           const svg = await QRCode.toString(item.payload, { ...qrOptions, type: "svg" });
           zip.file(filename, svg);
         } else {
-          const dataUrl = await QRCode.toDataURL(item.payload, qrOptions);
-          const base64 = dataUrl.split(",")[1];
-          zip.file(filename, base64, { base64: true });
+          await QRCode.toCanvas(pngCanvas as unknown as HTMLCanvasElement, item.payload, qrOptions);
+          const png = await pngCanvas!.convertToBlob({ type: "image/png" });
+          zip.file(filename, await png.arrayBuffer());
         }
       } catch (itemError: unknown) {
         failed += 1;
-        const message = itemError instanceof Error ? itemError.message : "неизвестная ошибка";
+        const message = errorMessage(itemError, "неизвестная ошибка");
         failures.push(`${filename}: ${message}`);
       }
 
@@ -96,7 +119,7 @@ ctx.onmessage = async (event: MessageEvent<BatchJob>) => {
     const response: WorkerResponse = { id: job.id, done: true, blob, failed };
     ctx.postMessage(response);
   } catch (error: unknown) {
-    const message = error instanceof Error ? error.message : "Ошибка генерации";
+    const message = errorMessage(error, "Ошибка генерации");
     const response: WorkerResponse = { id: job.id, error: message };
     ctx.postMessage(response);
   }
